@@ -1,0 +1,1063 @@
+{
+  "name": "MailKarma",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        112
+      ],
+      "id": "f257654c-ad26-47ed-a7ec-ea7a5fb1cb3b"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "Name",
+              "value": "={{ $json.author || 'reddit_user' }}"
+            },
+            {
+              "name": "Profile_URL",
+              "value": "={{ $json.permalink ? 'https://reddit.com' + $json.permalink : '' }}"
+            },
+            {
+              "name": "RawSnippet",
+              "value": "={{ ($json.title || '') + ' — ' + ($json.selftext || '') }}"
+            },
+            {
+              "name": "Source",
+              "value": "reddit"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set (Reddit Normalize)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "6a75638e-386c-4931-b715-8f7d8bb7b606"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "searchText": "cold email tool OR spam folder OR email automation OR Instantly OR Lemlist OR Apollo",
+        "limit": 25,
+        "additionalFields": {}
+      },
+      "name": "Twitter",
+      "type": "n8n-nodes-base.twitter",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ],
+      "id": "46da31bf-9fd9-4013-8e56-3964423ae6f6",
+      "credentials": {
+        "twitterOAuth1Api": {
+          "id": "qFuzoXAVujVWvuDl",
+          "name": "X OAuth account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "Name",
+              "value": "={{ $json.user?.username || $json.author_id || 'twitter_user' }}"
+            },
+            {
+              "name": "Profile_URL",
+              "value": "={{ $json.id ? 'https://twitter.com/i/web/status/' + $json.id : '' }}"
+            },
+            {
+              "name": "RawSnippet",
+              "value": "={{ $json.text || '' }}"
+            },
+            {
+              "name": "Source",
+              "value": "twitter"
+            },
+            {
+              "name": "followers",
+              "value": "={{ $json.user?.public_metrics?.followers_count || 0 }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set (Twitter Normalize)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        208,
+        112
+      ],
+      "id": "3209cad8-85bc-4f9e-b8f1-ea8f758a2ed8"
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/customsearch/v1",
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "{\n  \"key\": \"AIzaSyAg9DXjxg0XI62m6HuVoIw_28KbM7CLX1c\",\n  \"cx\": \"503ca53fd6f85424f\",\n  \"q\": \"founder Instantly Smartlead cold email\",\n  \"num\": 10\n}",
+        "options": {}
+      },
+      "name": "Google CSE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        0,
+        224
+      ],
+      "id": "92bca464-68d6-4983-a0d4-a9c6b8f1973d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = [];\n\n// Loop through all inputs (in case of multiple search queries)\nfor (const input of $input.all()) {\n  const data = input.json;\n  \n  // Check if items exist in the response\n  if (!data.items || !Array.isArray(data.items)) {\n    console.log('No items found in this response');\n    continue;\n  }\n  \n  // Extract each search result\n  for (const item of data.items) {\n    allItems.push({\n      json: {\n        Name: item.title || 'Unknown',\n        Profile_URL: item.link || '',\n        RawSnippet: item.snippet || '',\n        Source: 'Google CSE',\n        displayLink: item.displayLink || '',\n        formattedUrl: item.formattedUrl || ''\n      }\n    });\n  }\n}\n\n// Return all collected items\nif (allItems.length === 0) {\n  console.log('WARNING: No items extracted from any search results');\n  return [{ json: { error: 'No search results found' } }];\n}\n\nreturn allItems;"
+      },
+      "name": "Code (Parse CSE)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        320
+      ],
+      "id": "30dcf7ba-9675-4bf8-86ca-d9eaf9fa4360"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        400,
+        112
+      ],
+      "id": "d69d6800-eeab-449f-bcf1-e4ba9dc39169"
+    },
+    {
+      "parameters": {
+        "jsCode": "const seen = new Set();\nconst out = [];\n\nfor (const item of $input.all()) {\n  const lead = item.json;\n  const purl = (lead.Profile_URL || '').toString().trim().toLowerCase();\n  const nameSnippet = ((lead.Name || '') + '|' + (lead.RawSnippet || '')).toString().trim().toLowerCase().substring(0, 100);\n  const key = purl || nameSnippet;\n  \n  if (key && !seen.has(key)) {\n    seen.add(key);\n    lead.Name = lead.Name || lead.Profile_URL || 'Unknown';\n    lead.Source = lead.Source || 'unknown';\n    out.push({ json: lead });\n  }\n}\n\nreturn out;"
+      },
+      "name": "Code (Dedupe)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        112
+      ],
+      "id": "b0eb074e-58b2-4123-bd50-055d3c3931b2"
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "name": "SplitInBatches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1216,
+        112
+      ],
+      "id": "a78758f2-41eb-4000-bb41-d3d956b92f51"
+    },
+    {
+      "parameters": {
+        "url": "https://api.hunter.io/v2/email-finder",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "first_name",
+              "value": "={{ $json.Name ? $json.Name.split(' ')[0] : '' }}"
+            },
+            {
+              "name": "last_name",
+              "value": "={{ $json.Name ? $json.Name.split(' ').slice(1).join(' ') : '' }}"
+            },
+            {
+              "name": "domain",
+              "value": "={{ $json.domain || 'example.com' }}"
+            },
+            {
+              "name": "api_key",
+              "value": "=bfce9538c1b9b0f08bf3ba2dcd4d740ae6ff5601"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Hunter - Email Finder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1424,
+        112
+      ],
+      "id": "7390c721-2102-47c5-89ba-d08926bc123c"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rawHunter",
+              "name": "rawHunter",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Edit Fields (Store Hunter)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [
+        1616,
+        112
+      ],
+      "id": "0e7eea25-cf28-4654-aadc-48a2e95ad0c6"
+    },
+    {
+      "parameters": {
+        "url": "http://apilayer.net/api/validate",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "access_key",
+              "value": "=30d0a1b9cc014affe6079e3894458428"
+            },
+            {
+              "name": "number",
+              "value": "={{ $json.phone || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "NumVerify - Phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1824,
+        112
+      ],
+      "id": "fe77ac3a-96ac-4d38-8305-69e6000de4ed"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rawPhone",
+              "name": "rawPhone",
+              "value": "={{ $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Edit Fields (Store Phone)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [
+        2016,
+        112
+      ],
+      "id": "bdb15fea-824a-4c03-b36b-dc9bb5955b4b"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const lead = { ...item.json };\n  \n  // Parse Hunter data\n  if (lead.rawHunter?.data) {\n    const h = lead.rawHunter.data;\n    lead.email = h.email || null;\n    lead.emailDeliverability = h.score || 0;\n    lead.domain = h.domain || (lead.email ? lead.email.split('@')[1] : lead.domain);\n  }\n  \n  // Parse NumVerify data\n  if (lead.rawPhone) {\n    lead.phone = lead.rawPhone.international_format || lead.rawPhone.number || null;\n    lead.phoneValid = !!lead.rawPhone.valid;\n  }\n  \n  // Try to extract real data from RawSnippet or set reasonable defaults\n  const snippet = (lead.RawSnippet || '').toLowerCase();\n  const profileUrl = (lead.Profile_URL || '').toLowerCase();\n  \n  // Try to detect job title from snippet\n  const jobTitleMatch = snippet.match(/(ceo|founder|co-founder|director|vp|vice president|head of|manager|lead|chief|owner|president)/i);\n  if (jobTitleMatch) {\n    lead.jobTitle = jobTitleMatch[0].charAt(0).toUpperCase() + jobTitleMatch[0].slice(1);\n  } else {\n    lead.jobTitle = 'Unknown';\n  }\n  \n  // Detect industry from keywords\n  if (snippet.match(/\\b(saas|software|tech|startup|b2b)\\b/i)) {\n    lead.industry = 'SaaS';\n  } else if (snippet.match(/\\b(ecommerce|e-commerce|retail|shop|store)\\b/i)) {\n    lead.industry = 'E-commerce';\n  } else if (snippet.match(/\\b(marketing|agency|advertising|digital marketing)\\b/i)) {\n    lead.industry = 'Marketing';\n  } else if (snippet.match(/\\b(manufacturing|industrial|factory)\\b/i)) {\n    lead.industry = 'Manufacturing';\n  } else if (snippet.match(/\\b(healthcare|medical|health|hospital)\\b/i)) {\n    lead.industry = 'Healthcare';\n  } else if (snippet.match(/\\b(finance|financial|banking|fintech)\\b/i)) {\n    lead.industry = 'Finance';\n  } else {\n    lead.industry = 'Unknown';\n  }\n  \n  // LinkedIn-specific data - only set if it's actually a LinkedIn profile\n  if (profileUrl.includes('linkedin')) {\n    lead.linkedinPostsPerWeek = 1; // Conservative estimate\n    lead.linkedinConnections = 200; // Conservative estimate\n    lead.hasProfilePicture = true;\n  } else {\n    lead.linkedinPostsPerWeek = 0;\n    lead.linkedinConnections = 0;\n    lead.hasProfilePicture = false;\n  }\n  \n  // Try to detect company size from snippet\n  const sizeMatch = snippet.match(/(\\d+)\\s*(?:-\\s*(\\d+))?\\s*(?:employees|people|team members)/i);\n  if (sizeMatch) {\n    lead.companySize = parseInt(sizeMatch[1]);\n  } else {\n    lead.companySize = null;\n  }\n  \n  return { json: lead };\n});\n"
+      },
+      "name": "Code (Enrichment Parse)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2224,
+        112
+      ],
+      "id": "ceca708e-6511-474e-b449-09b2b2645bd5"
+    },
+    {
+      "parameters": {
+        "jsCode": "function isSenior(title) {\n  if (!title) return false;\n  return /(vp|vice|director|head|chief|cxo|ceo|president|owner|founder)/i.test(title);\n}\n\nfunction emailScore(lead) {\n  let score = 0;\n  const deliver = Number(lead.emailDeliverability || 0);\n  score += Math.min(25, Math.round((deliver / 100) * 25));\n  \n  const genericDomains = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'aol.com'];\n  if (lead.domain && !genericDomains.includes(lead.domain.toLowerCase())) score += 20;\n  \n  const size = Number(lead.companySize || 0);\n  if (size >= 10 && size <= 500) score += 15;\n  else if (size > 500) score += 10;\n  \n  const posts = Number(lead.linkedinPostsPerWeek || 0);\n  score += posts < 1 ? 20 : Math.max(0, 20 - posts * 6);\n  \n  if (/(sales|marketing|growth|business development)/i.test(lead.jobTitle || '')) score += 10;\n  if (lead.email) score += 10;\n  \n  return Math.min(100, Math.round(score));\n}\n\nfunction linkedinScore(lead) {\n  let score = 0;\n  const posts = Number(lead.linkedinPostsPerWeek || 0);\n  if (posts >= 3) score += 30;\n  \n  const conn = Number(lead.linkedinConnections || 0);\n  if (conn >= 500) score += 20;\n  \n  if (isSenior(lead.jobTitle)) score += 20;\n  if (lead.hasProfilePicture) score += 15;\n  if (/saas|software|tech|startup/i.test(lead.industry || '')) score += 10;\n  if (lead.Profile_URL && lead.Profile_URL.includes('linkedin')) score += 5;\n  \n  return Math.min(100, Math.round(score));\n}\n\nfunction facebookScore(lead) {\n  let score = 20;\n  if (/b2c|ecommerce|consumer|e-commerce/i.test(lead.industry || '')) score += 25;\n  if (/marketing|advertising/i.test(lead.jobTitle || '')) score += 15;\n  const followers = Number(lead.followers || 0);\n  if (followers > 1000) score += 20;\n  if (lead.Profile_URL && lead.Profile_URL.includes('facebook')) score += 20;\n  return Math.min(100, Math.round(score));\n}\n\nfunction callingScore(lead) {\n  let score = 0;\n  if (lead.phoneValid) score += 30;\n  if (/manufacturing|healthcare|finance|legal/i.test(lead.industry || '')) score += 20;\n  if (isSenior(lead.jobTitle)) score += 15;\n  \n  const size = Number(lead.companySize || 0);\n  if (size > 50) score += 10;\n  \n  const lowDigital = (Number(lead.linkedinPostsPerWeek || 0) < 0.5 && Number(lead.followers || 0) < 200);\n  if (lowDigital) score += 15;\n  if (lead.phone) score += 10;\n  \n  return Math.min(100, Math.round(score));\n}\n\nfunction determineStrategy(scores) {\n  const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);\n  const primary = sorted[0][0];\n  const pscore = sorted[0][1];\n  const secondary = sorted[1][0];\n  const sscore = sorted[1][1];\n  \n  let strategy = 'Nurture';\n  if (pscore > 80 && sscore > 70) strategy = 'Multi-Channel Blitz';\n  else if (pscore > 70 && sscore > 60) strategy = 'Sequential Multi-Channel';\n  else if (pscore > 70) strategy = 'Single Channel Focus';\n  else if (pscore >= 50) strategy = 'Nurture';\n  else strategy = 'C-Grade Nurture';\n  \n  return { primary, pscore, secondary, sscore, strategy };\n}\n\nfunction gradeLead(scores) {\n  const vals = Object.values(scores).sort((a, b) => b - a);\n  const best = vals[0];\n  const second = vals[1] || 0;\n  \n  if (best >= 90 && second >= 70) return 'A+';\n  if (best >= 80 && second >= 60) return 'A';\n  if (best >= 70) return 'B+';\n  if (best >= 60) return 'B';\n  return 'C';\n}\n\n// Process all leads - MAP TO GOOGLE SHEETS COLUMN NAMES\nreturn $input.all().map(it => {\n  const lead = { ...it.json };\n  \n  const scores = {\n    email: emailScore(lead),\n    linkedin: linkedinScore(lead),\n    facebook: facebookScore(lead),\n    calling: callingScore(lead)\n  };\n  \n  const strat = determineStrategy(scores);\n  const grade = gradeLead(scores);\n  const expectedResponse = Math.round((strat.pscore * 0.6 + strat.sscore * 0.4) / 100 * 10);\n  \n  // CRITICAL: Map to exact Google Sheets column names\n  return { \n    json: {\n      Name: lead.Name || 'Unknown',\n      Email: lead.email || '',\n      Company: lead.domain || '',\n      Job_Title: lead.jobTitle || 'Unknown',\n      LinkedIn_URL: lead.Profile_URL && lead.Profile_URL.includes('linkedin') ? lead.Profile_URL : '',\n      Phone: lead.phone || '',\n      Email_Score: scores.email,\n      LinkedIn_Score: scores.linkedin,\n      Facebook_Score: scores.facebook,\n      Calling_Score: scores.calling,\n      Lead_Quality_Grade: grade,\n      Strategy_Type: strat.strategy,\n      Primary_Channel: strat.primary,\n      Primary_Score: strat.pscore,\n      Secondary_Channel: strat.secondary,\n      Secondary_Score: strat.sscore,\n      ExpectedResponse: `${expectedResponse}%`,\n      MultiChannelEligible: (strat.pscore > 80 && strat.sscore > 70),\n      Profile_URL: lead.Profile_URL || '',\n      RawSnippet: lead.RawSnippet || '',\n      Source: lead.Source || '',\n      domain: lead.domain || '',\n      emailDeliverability: lead.emailDeliverability || 0,\n      phoneValid: lead.phoneValid || false,\n      companySize: lead.companySize || '',\n      industry: lead.industry || 'Unknown',\n      linkedinPostsPerWeek: lead.linkedinPostsPerWeek || 0,\n      linkedinConnections: lead.linkedinConnections || 0,\n      followers: lead.followers || 0\n    }\n  };\n});\n\n"
+      },
+      "name": "Code (Scoring & Routing)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2416,
+        112
+      ],
+      "id": "2270a7d1-637f-4f05-b72e-0d7bb34e71d3"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4",
+          "mode": "list",
+          "cachedResultName": "MailKarma Lead Analysis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "All_Leads_Complete_Analysis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job_Title",
+              "displayName": "Job_Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "LinkedIn_URL",
+              "displayName": "LinkedIn_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email_Score",
+              "displayName": "Email_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "LinkedIn_Score",
+              "displayName": "LinkedIn_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Facebook_Score",
+              "displayName": "Facebook_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Calling_Score",
+              "displayName": "Calling_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead_Quality_Grade",
+              "displayName": "Lead_Quality_Grade",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Strategy_Type",
+              "displayName": "Strategy_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Primary_Channel",
+              "displayName": "Primary_Channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Primary_Score",
+              "displayName": "Primary_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Secondary_Channel",
+              "displayName": "Secondary_Channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Secondary_Score",
+              "displayName": "Secondary_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ExpectedResponse",
+              "displayName": "ExpectedResponse",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "MultiChannelEligible",
+              "displayName": "MultiChannelEligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Profile_URL",
+              "displayName": "Profile_URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RawSnippet",
+              "displayName": "RawSnippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "domain",
+              "displayName": "domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emailDeliverability",
+              "displayName": "emailDeliverability",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phoneValid",
+              "displayName": "phoneValid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "companySize",
+              "displayName": "companySize",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "industry",
+              "displayName": "industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinPostsPerWeek",
+              "displayName": "linkedinPostsPerWeek",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinConnections",
+              "displayName": "linkedinConnections",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followers",
+              "displayName": "followers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "name": "Google Sheets - All Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        2624,
+        112
+      ],
+      "id": "752876ab-ef43-468f-9e6d-30873b87170b",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "b6Q7DyLIHcnrrwV6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4",
+          "mode": "list",
+          "cachedResultName": "MailKarma Lead Analysis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1793761704,
+          "mode": "list",
+          "cachedResultName": "Channel_Dedicated_Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/10hkZd6u7ksfphf8O57cF0ofxlfeHBvPoEJZPRQ_nLR4/edit#gid=1793761704"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Dedicated_Channel",
+              "displayName": "Dedicated_Channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Channel_Score",
+              "displayName": "Channel_Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Contact_Info",
+              "displayName": "Contact_Info",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company_Size",
+              "displayName": "Company_Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job_Title",
+              "displayName": "Job_Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Multi_Channel_Eligible",
+              "displayName": "Multi_Channel_Eligible",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Campaign_Priority",
+              "displayName": "Campaign_Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Expected_Response_Rate",
+              "displayName": "Expected_Response_Rate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "name": "Google Sheets - Channel Routing",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        3024,
+        112
+      ],
+      "id": "a4194e6b-d1a2-4b66-9e30-ca29ce5e67e1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "b6Q7DyLIHcnrrwV6",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "subreddit": "sales+entrepreneur+marketing",
+        "keyword": "old email deliverability Instantly Smart lead",
+        "limit": 25,
+        "additionalFields": {}
+      },
+      "name": "Search for a post",
+      "type": "n8n-nodes-base.reddit",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b353f62d-475d-4146-bf85-f29b0f659eac",
+      "credentials": {
+        "redditOAuth2Api": {
+          "id": "E9i2hdwpdH7tEJGE",
+          "name": "Reddit account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const lead = item.json;\n  \n  // Determine contact info based on primary channel\n  let contactInfo = '';\n  const primaryChannel = (lead.Primary_Channel || '').toLowerCase();\n  \n  if (primaryChannel === 'email') {\n    contactInfo = lead.Email || 'Email not found';\n  } else if (primaryChannel === 'linkedin') {\n    contactInfo = lead.LinkedIn_URL || lead.Profile_URL || 'LinkedIn not found';\n  } else if (primaryChannel === 'facebook') {\n    contactInfo = (lead.Profile_URL && lead.Profile_URL.includes('facebook')) \n      ? lead.Profile_URL \n      : 'Facebook profile needed';\n  } else if (primaryChannel === 'calling') {\n    contactInfo = lead.Phone || 'Phone not found';\n  } else {\n    contactInfo = lead.Email || lead.Profile_URL || 'No contact info';\n  }\n  \n  // Determine campaign priority based on grade and multi-channel eligibility\n  let campaignPriority = 'Low';\n  const grade = lead.Lead_Quality_Grade || 'C';\n  \n  if (grade === 'A+' || grade === 'A') {\n    campaignPriority = 'High';\n  } else if (grade === 'B+' || grade === 'B') {\n    campaignPriority = 'Medium';\n  } else {\n    campaignPriority = 'Low';\n  }\n  \n  // If multi-channel eligible, boost priority\n  if (lead.MultiChannelEligible && campaignPriority === 'Medium') {\n    campaignPriority = 'High';\n  }\n  \n  return {\n    json: {\n      Name: lead.Name || 'Unknown',\n      Dedicated_Channel: lead.Primary_Channel || 'email',\n      Channel_Score: lead.Primary_Score || 0,\n      Contact_Info: contactInfo,\n      Company_Size: lead.companySize || 'Unknown',\n      Industry: lead.industry || 'Unknown',\n      Job_Title: lead.Job_Title || 'Unknown',\n      Multi_Channel_Eligible: lead.MultiChannelEligible ? 'Yes' : 'No',\n      Campaign_Priority: campaignPriority,\n      Expected_Response_Rate: lead.ExpectedResponse || '0%'\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2832,
+        112
+      ],
+      "id": "9ee5ead1-3c30-48d8-b025-212c59d861a4",
+      "name": "Code (Channel Routing Transform)"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const lead = { ...item.json };\n  \n  lead.domain = \"\";\n  lead.skipEnrichment = false;\n  \n  const snippet = (lead.RawSnippet || '').toLowerCase();\n  const profileUrl = (lead.Profile_URL || '').toLowerCase();\n  \n  // PRIORITY 1: Extract company domains mentioned in text\n  const domainPatterns = [\n    /(?:at|@)\\s*([a-z0-9-]+\\.(?:com|io|ai|co|net|org))/gi,\n    /(?:working\\s+at|employed\\s+by|founder\\s+of|ceo\\s+of|company\\s+is)\\s+([a-z0-9-]+)(?:\\s|$|\\.)/gi,\n    /\\b([a-z0-9-]+\\.(?:com|io|ai|co))\\b/gi\n  ];\n  \n  for (const pattern of domainPatterns) {\n    const match = snippet.match(pattern);\n    if (match) {\n      let potentialDomain = match[1] || match[0];\n      potentialDomain = potentialDomain.replace(/[^a-z0-9.-]/gi, '');\n      \n      // Blacklist social/generic domains\n      const blacklist = ['reddit.com', 'twitter.com', 'facebook.com', 'linkedin.com', \n                        'google.com', 'youtube.com', 'instagram.com', 'medium.com',\n                        'github.com', 'stackoverflow.com'];\n      \n      if (!blacklist.includes(potentialDomain) && potentialDomain.includes('.')) {\n        lead.domain = potentialDomain;\n        lead.skipEnrichment = false;\n        break;\n      }\n    }\n  }\n  \n  // PRIORITY 2: If Google CSE result, use displayLink\n  if (!lead.domain && lead.Source === 'Google CSE' && lead.displayLink) {\n    const domain = String(lead.displayLink).replace('www.', '');\n    const blacklist = ['reddit.com', 'twitter.com', 'facebook.com', 'linkedin.com', 'google.com'];\n    \n    if (!blacklist.includes(domain)) {\n      lead.domain = domain;\n      lead.skipEnrichment = false;\n    }\n  }\n  \n  // PRIORITY 3: Extract from Profile_URL ONLY if LinkedIn\n  if (!lead.domain && profileUrl.includes('linkedin.com/in/')) {\n    // LinkedIn profiles - we'll need to extract company from snippet\n    const companyMatch = snippet.match(/(?:at|@)\\s+([a-z0-9\\s]+)(?:\\s*\\||$)/i);\n    if (companyMatch) {\n      // Try to convert company name to domain guess\n      const companyName = companyMatch[1].trim().replace(/\\s+/g, '');\n      lead.domain = companyName.toLowerCase() + '.com'; // Rough guess\n      lead.skipEnrichment = false;\n    }\n  }\n  \n  // If no domain found, skip enrichment\n  if (!lead.domain) {\n    lead.skipEnrichment = true;\n  }\n  \n  return { json: lead };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        112
+      ],
+      "id": "24893582-0005-4992-aca6-7f809feadb76",
+      "name": "Code Domain"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Search for a post",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Twitter",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google CSE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (Reddit Normalize)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twitter": {
+      "main": [
+        [
+          {
+            "node": "Set (Twitter Normalize)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set (Twitter Normalize)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google CSE": {
+      "main": [
+        [
+          {
+            "node": "Code (Parse CSE)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code (Dedupe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Dedupe)": {
+      "main": [
+        [
+          {
+            "node": "Code Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SplitInBatches": {
+      "main": [
+        [
+          {
+            "node": "Hunter - Email Finder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hunter - Email Finder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hunter - Email Finder": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields (Store Hunter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields (Store Hunter)": {
+      "main": [
+        [
+          {
+            "node": "NumVerify - Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NumVerify - Phone": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields (Store Phone)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields (Store Phone)": {
+      "main": [
+        [
+          {
+            "node": "Code (Enrichment Parse)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Enrichment Parse)": {
+      "main": [
+        [
+          {
+            "node": "Code (Scoring & Routing)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Scoring & Routing)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - All Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - All Leads": {
+      "main": [
+        [
+          {
+            "node": "Code (Channel Routing Transform)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search for a post": {
+      "main": [
+        [
+          {
+            "node": "Set (Reddit Normalize)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code (Parse CSE)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code (Channel Routing Transform)": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Channel Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Domain": {
+      "main": [
+        [
+          {
+            "node": "SplitInBatches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "af84ac7b-25e9-4f1e-9fc5-925a04b6e8d5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0da68df578acad95d0082d062d50c8d9a6fce76c5d95d0bdcad5a9905178cadb"
+  },
+  "id": "cuzBMWrTeYqKhGj0",
+  "tags": []
+}
